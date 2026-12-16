@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Plant Disease Detection & Treatment</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        .hover-scale {
+            transition: transform 0.3s ease;
+        }
+
+        .hover-scale:hover {
+            transform: scale(1.05);
+        }
+
+        /* Cursor effect for typewriter */
+        .typing-cursor::after {
+            content: '▋';
+            display: inline-block;
+            vertical-align: bottom;
+            animation: blink 1s step-start infinite;
+            color: #16a34a;
+        }
+
+        @keyframes blink {
+            50% {
+                opacity: 0;
+            }
+        }
+
+        /* Clean list styles for Markdown content */
+        .prose ul {
+            list-style-type: disc;
+            padding-left: 1.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .prose ol {
+            list-style-type: decimal;
+            padding-left: 1.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .prose h3 {
+            font-weight: bold;
+            font-size: 1.25rem;
+            margin-top: 1.5rem;
+            margin-bottom: 0.5rem;
+            color: #15803d;
+        }
+
+        .prose p {
+            margin-bottom: 0.75rem;
+        }
+
+        .prose strong {
+            color: #14532d;
+        }
+    </style>
+</head>
+
+<body class="bg-gray-100 font-sans">
+    <div class="container mx-auto max-w-3xl p-6 my-8 bg-white rounded-2xl shadow-lg">
+        <h1 class="text-3xl md:text-4xl font-bold text-green-700 text-center mb-4">
+            Plant Disease Detection
+        </h1>
+        <p class="text-center text-gray-600 mb-8">
+            Upload an image to detect diseases and get an AI treatment plan
+        </p>
+
+        <form method="POST" enctype="multipart/form-data" class="space-y-6">
+            <div
+                class="flex flex-col items-center justify-center p-8 border-2 border-dashed border-gray-400 rounded-xl bg-green-50">
+                <i class="fas fa-seedling text-green-600 text-4xl mb-4"></i>
+                <label for="file" class="text-lg font-medium text-gray-700 mb-2">
+                    Upload Plant Image
+                </label>
+                <p class="text-sm text-gray-500 mb-4">JPG, PNG, or JPEG (Max. 5MB)</p>
+                <input type="file" id="file" name="file" accept="image/*" required
+                    class="w-full max-w-xs text-sm text-gray-700 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-green-50 file:text-green-700 hover:file:bg-green-100 ">
+            </div>
+
+            <button type="submit" id="analyzeBtn"
+                class="w-full max-w-xs mx-auto block py-3 px-6 bg-gradient-to-r from-green-500 to-teal-500 text-white font-semibold rounded-lg shadow-md hover:from-green-600 hover:to-teal-600 transition duration-300">
+                <i class="fas fa-search mr-2"></i> Analyze Plant
+            </button>
+        </form>
+
+        {% if error %}
+        <div class="mt-6 p-4 bg-red-100 text-red-700 rounded-lg flex items-center animate-shake">
+            <i class="fas fa-exclamation-triangle mr-2"></i>
+            <p>{{ error }}</p>
+        </div>
+        {% endif %}
+
+        {% if image_url %}
+        <div class="mt-8 p-6 bg-green-50 rounded-xl animate-fade-in" id="resultSection">
+            <h2 class="text-2xl font-semibold text-green-700 mb-4 flex items-center justify-center">
+                <i class="fas fa-clipboard-check mr-2"></i> Analysis Result
+            </h2>
+
+            <img src="{{ image_url }}" alt="Uploaded Image"
+                class="w-full max-w-md mx-auto rounded-lg shadow-md hover-scale mb-6">
+
+            <div class="bg-white p-4 rounded-lg shadow-sm space-y-4 mb-6">
+                <div class="flex items-center">
+                    <div class="w-10 h-10 bg-green-100 rounded-full flex items-center justify-center mr-4">
+                        <i class="fas fa-leaf text-green-600"></i>
+                    </div>
+                    <span class="font-medium text-gray-700">Detected Disease:</span>
+                    <span id="diseaseName" class="ml-2 font-semibold text-green-800">{{ disease|default('Not detected',
+                        true) }}</span>
+                </div>
+
+                <div class="flex items-center">
+                    <div class="w-10 h-10 bg-green-100 rounded-full flex items-center justify-center mr-4">
+                        <i class="fas fa-heartbeat text-green-600"></i>
+                    </div>
+                    <span class="font-medium text-gray-700">Health Status:</span>
+                    <span id="healthStatus"
+                        class="ml-2 font-semibold {{ 'text-green-600' if health_status == 'Healthy' else 'text-red-600' }}">
+                        {{ health_status|default('Unknown', true) }}
+                    </span>
+                </div>
+            </div>
+
+            <div id="aiSection" class="bg-white p-6 rounded-lg shadow-sm border border-green-100">
+                <h3 class="text-xl font-bold text-gray-800 mb-3 flex items-center">
+                    <i class="fas fa-user-md text-teal-600 mr-2"></i> AI Treatment Plan
+                </h3>
+                <div id="aiContent" class="prose text-gray-600 text-sm leading-relaxed typing-cursor min-h-[100px]">
+                    Waiting for analysis...
+                </div>
+            </div>
+
+            <button onclick="downloadPDF()" id="downloadBtn"
+                class="mt-6 w-full py-3 px-6 bg-gray-800 text-white font-semibold rounded-lg shadow hover:bg-gray-900 transition">
+                <i class="fas fa-file-pdf mr-2"></i> Download Full Report
+            </button>
+        </div>
+        {% endif %}
+    </div>
+
+    <footer class="text-center text-gray-500 text-sm py-4">
+        <p>© 2026 Plant Disease Detection System | Powered by AI</p>
+    </footer>
+
+    <script>
+        // --- CONFIGURATION: Multi-Key Rotation ---
+        // Keys are injected from Flask backend (.env file)
+        // If one key's quota is exhausted (429), it automatically tries the next one
+        const API_KEYS = {{ gemini_keys | tojson | safe }};
+        const API_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+        let currentKeyIndex = 0;
+
+        console.log(`🔑 ${API_KEYS.length} Gemini API key(s) loaded for rotation.`);
+
+        // --- MAIN LOGIC ---
+        document.addEventListener('DOMContentLoaded', () => {
+            // Form loading state
+            const form = document.querySelector('form');
+            const button = form.querySelector('#analyzeBtn');
+            if (form) {
+                form.addEventListener('submit', () => {
+                    button.disabled = true;
+                    button.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> Analyzing...';
+                });
+            }
+
+            // Check if results exist to trigger AI
+            const diseaseName = document.getElementById('diseaseName')?.innerText.trim();
+            const healthStatus = document.getElementById('healthStatus')?.innerText.trim();
+
+            if (diseaseName) {
+                fetchTreatment(diseaseName, healthStatus);
+            }
+        });
+
+        // --- GEMINI API WITH AUTOMATIC KEY ROTATION ---
+        async function callGeminiWithRotation(prompt) {
+            // Try each key starting from current index, wrapping around
+            for (let attempt = 0; attempt < API_KEYS.length; attempt++) {
+                const keyIndex = (currentKeyIndex + attempt) % API_KEYS.length;
+                const apiKey = API_KEYS[keyIndex];
+                const url = `${API_BASE_URL}?key=${apiKey}`;
+
+                console.log(`🔑 Trying API key ${keyIndex + 1}/${API_KEYS.length}...`);
+
+                try {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            contents: [{ parts: [{ text: prompt }] }]
+                        })
+                    });
+
+                    if (response.ok) {
+                        const data = await response.json();
+                        console.log(`✅ API key ${keyIndex + 1} succeeded!`);
+                        // Remember which key worked for next time
+                        currentKeyIndex = keyIndex;
+                        return data.candidates[0].content.parts[0].text;
+                    }
+
+                    if (response.status === 429 || response.status === 403) {
+                        console.warn(`⚠️ API key ${keyIndex + 1} exhausted (${response.status}). Trying next...`);
+                        continue; // Try next key
+                    }
+
+                    // Other errors — still try next key
+                    console.warn(`⚠️ API key ${keyIndex + 1} error: ${response.status}. Trying next...`);
+                    continue;
+
+                } catch (err) {
+                    console.warn(`⚠️ API key ${keyIndex + 1} network error:`, err.message);
+                    continue; // Try next key
+                }
+            }
+
+            // All keys failed
+            throw new Error('All API keys exhausted. Please add more keys to .env file.');
+        }
+
+        // --- GEMINI API INTEGRATION ---
+        async function fetchTreatment(disease, status) {
+            const aiSection = document.getElementById('aiSection');
+            const aiContent = document.getElementById('aiContent');
+            const downloadBtn = document.getElementById('downloadBtn');
+
+            aiSection.classList.remove('hidden');
+            aiContent.innerHTML = '<span class="text-gray-400 italic">Consulting AI agronomist...</span>';
+
+            const prompt = `Act as an expert agronomist. The plant has been diagnosed with "${disease}" (Status: ${status}). 
+            Provide a concise treatment plan in 3 sections: 
+            1. **Immediate Action** (one sentence).
+            2. **Organic/Chemical Remedy** (bullet points).
+            3. **Prevention** (one sentence).
+            Keep it short and practical.`;
+
+            try {
+                const rawText = await callGeminiWithRotation(prompt);
+
+                // Clear loading text
+                aiContent.innerHTML = '';
+                aiContent.classList.add('typing-cursor');
+
+                // Start realistic reveal
+                await typeWriterEffect(rawText, aiContent);
+
+                // Remove cursor and show download button
+                aiContent.classList.remove('typing-cursor');
+                downloadBtn.classList.remove('hidden');
+
+            } catch (error) {
+                console.error("AI Error:", error);
+                aiContent.innerHTML = '<span class="text-red-500">All API keys exhausted. Please add more keys to your .env file and restart the server.</span>';
+            }
+        }
+
+        // --- TYPEWRITER EFFECT ---
+        async function typeWriterEffect(text, element) {
+            // We use marked to parse markdown, but we want to reveal it nicely.
+            // Strategy: Reveal word by word, constantly re-rendering Markdown.
+
+            const words = text.split(' ');
+            let currentText = '';
+
+            for (let i = 0; i < words.length; i++) {
+                currentText += words[i] + ' ';
+                // Parse markdown and set HTML
+                element.innerHTML = marked.parse(currentText);
+
+                // Scroll to bottom of div if it gets long
+                // element.scrollTop = element.scrollHeight;
+
+                // Random delay for realism (between 20ms and 50ms)
+                const delay = Math.floor(Math.random() * 30) + 20;
+                await new Promise(r => setTimeout(r, delay));
+            }
+        }
+
+        // --- PDF GENERATION ---
+        function downloadPDF() {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+
+            const disease = document.getElementById('diseaseName').innerText;
+            const status = document.getElementById('healthStatus').innerText;
+            // Get text content without HTML tags for the PDF
+            const treatmentText = document.getElementById('aiContent').innerText;
+            const date = new Date().toLocaleDateString();
+
+            // Header
+            doc.setFillColor(22, 163, 74); // Green color
+            doc.rect(0, 0, 210, 20, 'F');
+            doc.setTextColor(255, 255, 255);
+            doc.setFontSize(16);
+            doc.text("Plant Disease Analysis Report", 105, 13, { align: "center" });
+
+            // Info Section
+            doc.setTextColor(0, 0, 0);
+            doc.setFontSize(12);
+            doc.text(`Date: ${date}`, 14, 30);
+
+            doc.setFontSize(14);
+            doc.setTextColor(22, 163, 74);
+            doc.text("Diagnosis Results", 14, 45);
+
+            doc.setFontSize(12);
+            doc.setTextColor(0, 0, 0);
+            doc.text(`Detected Disease: ${disease}`, 14, 55);
+            doc.text(`Health Status: ${status}`, 14, 62);
+
+            // Treatment Section
+            doc.setFontSize(14);
+            doc.setTextColor(22, 163, 74);
+            doc.text("Recommended Treatment Plan", 14, 75);
+
+            doc.setFontSize(11);
+            doc.setTextColor(60, 60, 60);
+
+            // Handle long text wrapping
+            const splitText = doc.splitTextToSize(treatmentText, 180);
+            doc.text(splitText, 14, 85);
+
+            // Footer
+            doc.setFontSize(10);
+            doc.setTextColor(150, 150, 150);
+            doc.text("Generated by Plant Disease AI System", 105, 290, { align: "center" });
+
+            doc.save(`Plant_Report_${disease}.pdf`);
+        }
+    </script>
+</body>
+
+</html>
